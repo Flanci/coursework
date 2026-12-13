@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Исчезновение лексики — прогнозная модель</title>
+<style>
+  :root{
+    --bg-1:#f3ede6; --bg-2:#e9e0d6;
+    --panel:#faf6f0; --panel-2:#f5eee5;
+    --line:#e0d3c4; --line-strong:#cbb8a3;
+    --txt:#4a3b2e; --muted:#8a7767; --muted-2:#a08d7c;
+    --accent:#c98a68; --accent-2:#b0744f; --accent-3:#d99f78;
+    --rose:#c99aa6; --warn:#c79a4e; --danger:#c07d86; --ok:#8aa98c;
+    --shadow:0 3px 14px rgba(120,90,60,.10);
+    --shadow-hover:0 6px 22px rgba(120,90,60,.16);
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; font-family:'Segoe UI',system-ui,Roboto,Arial,sans-serif;
+    background:linear-gradient(180deg,var(--bg-1),var(--bg-2));
+    background-attachment:fixed; color:var(--txt); min-height:100vh;
+  }
+  header{
+    padding:26px 32px 18px; background:linear-gradient(180deg,#fbf7f1,#f4ece1);
+    border-bottom:1px solid var(--line);
+    display:flex; flex-wrap:wrap; gap:14px; align-items:center; justify-content:space-between;
+  }
+  header h1{margin:0; font-size:20px}
+
+  .cat-badge{
+    display:flex; align-items:center; gap:10px;
+    padding:6px 16px 6px 10px; border-radius:999px;
+    background:linear-gradient(135deg,#ffd9b0 0%,#ffc0a3 60%,#ffb2c4 100%);
+    border:1px solid #f5b78a; font-size:12px; font-weight:700; color:#7a3a1c;
+    box-shadow:0 4px 14px rgba(242,145,91,.30);
+  }
+  .cat-badge .cat{
+    font-size:26px; animation:catBounce 2.2s ease-in-out infinite;
+    transform-origin:center bottom;
+    filter:drop-shadow(0 2px 3px rgba(150,70,30,.25));
+  }
+  @keyframes catBounce{
+    0%,100%{transform:translateY(0) rotate(0)}
+    50%{transform:translateY(-3px) rotate(-5deg)}
+  }
+  .cat-badge .cat-text{display:flex; flex-direction:column; line-height:1.15}
+  .cat-badge .cat-text b{font-size:11px; color:#7a3a1c}
+  .cat-badge .cat-text span{font-size:10px; color:#a15a35; font-weight:600}
+
+  main{max-width:1200px; margin:0 auto; padding:24px 20px 60px}
+  .grid{display:grid; grid-template-columns:repeat(12,1fr); gap:18px}
+  .card{
+    background:linear-gradient(180deg,var(--panel),var(--panel-2));
+    border:1px solid var(--line); border-radius:18px;
+    padding:20px; box-shadow:var(--shadow);
+    transition:box-shadow .2s, transform .2s;
+  }
+  .card:hover{box-shadow:var(--shadow-hover); transform:translateY(-1px)}
+  .card h2{
+    margin:0 0 14px; font-size:12px; color:var(--accent-2);
+    font-weight:800; text-transform:uppercase; letter-spacing:.9px;
+    display:flex; align-items:center; gap:8px;
+  }
+  .card h2::before{content:'🐾'; font-size:13px; opacity:.55}
+
+  .col-4{grid-column:span 4}
+  .col-8{grid-column:span 8}
+  .col-12{grid-column:span 12}
+  @media(max-width:900px){.col-4,.col-8{grid-column:span 12}}
+
+  label{display:block; font-size:12.5px; color:var(--muted); margin:12px 0 6px; font-weight:700}
+  select,input[type=range],input[type=file]{
+    width:100%; padding:10px 12px; border-radius:10px;
+    border:1px solid var(--line-strong); background:#fdfaf6;
+    color:var(--txt); font-size:14px; outline:none;
+  }
+  select:focus{border-color:var(--accent); box-shadow:0 0 0 3px rgba(201,138,104,.15)}
+  input[type=range]{padding:0; height:32px; accent-color:var(--accent); cursor:pointer}
+  input[type=file]{padding:8px 10px; font-size:12.5px; cursor:pointer}
+  input[type=file]::file-selector-button{
+    border:none; background:linear-gradient(135deg,var(--accent-2),var(--accent));
+    color:#fdfaf6; padding:6px 12px; border-radius:8px; margin-right:10px;
+    font-weight:700; cursor:pointer; font-size:12.5px;
+  }
+
+  .row{display:flex; gap:20px; flex-wrap:wrap}
+  .row > *{flex:1}
+
+  .kpi{
+    display:flex; flex-direction:column; gap:4px;
+    background:linear-gradient(180deg,#fdf9f3,#f7efe4);
+    border:1px solid var(--line); border-radius:14px;
+    padding:14px 16px; min-width:180px;
+  }
+  .kpi .val{font-size:30px; font-weight:800; color:var(--accent-2)}
+  .kpi .ci{font-size:12.5px; color:var(--muted); margin-top:2px}
+  .kpi .lbl{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.8px; font-weight:800}
+
+  .ci-bar{height:8px; border-radius:5px; background:#ecdfd0; position:relative; margin-top:10px; overflow:hidden}
+  .ci-range{position:absolute; height:100%; background:linear-gradient(90deg,#d9b48f,#c99aa6); border-radius:5px; opacity:.85}
+  .ci-point{position:absolute; top:-3px; width:3px; height:14px; background:var(--accent-2); border-radius:2px}
+
+  .words{width:100%; border-collapse:separate; border-spacing:0}
+  .words th{
+    text-align:left; color:var(--muted); font-weight:800; font-size:11px;
+    text-transform:uppercase; letter-spacing:.6px; padding:8px 6px;
+    border-bottom:1px solid var(--line);
+  }
+  .words th:nth-child(1){width:auto}
+  .words th:nth-child(2){width:96px}
+  .words th:nth-child(3){width:120px; text-align:right}
+  .words td{padding:12px 6px; border-bottom:1px dashed #e8dbc9; vertical-align:middle; font-size:14px}
+  .words tr:last-child td{border-bottom:none}
+  .words td:nth-child(2){text-align:right; color:var(--muted); font-variant-numeric:tabular-nums}
+  .words td:nth-child(3){text-align:right}
+  .words .w-name{font-weight:700}
+
+  .risk-cell{display:flex; flex-direction:column; align-items:flex-end; gap:6px}
+  .pill{padding:3px 10px; border-radius:999px; font-size:11px; font-weight:800; white-space:nowrap}
+  .pill.high{background:rgba(192,125,134,.20); color:#8e4c56}
+  .pill.mid{background:rgba(199,154,78,.20); color:#8a6420}
+  .pill.low{background:rgba(138,169,140,.22); color:#4f7351}
+  .bar{width:70px; height:6px; border-radius:4px; background:#ecdfd0; overflow:hidden}
+  .bar > i{display:block; height:100%; background:linear-gradient(90deg,#d9b48f,#c99aa6); border-radius:4px}
+
+  .note{font-size:12.5px; color:var(--muted); line-height:1.6; margin-top:12px}
+  .note code{
+    background:#f2e6d5; color:#7a5538; padding:1px 6px;
+    border-radius:5px; font-size:11.5px; border:1px solid #e0d3c4;
+  }
+  .tag{
+    display:inline-flex; align-items:center; gap:6px;
+    font-size:12px; padding:5px 10px; border-radius:8px;
+    background:#f7efe4; border:1px solid var(--line); color:var(--muted);
+    margin:3px 6px 3px 0;
+  }
+  .dot{width:10px; height:10px; border-radius:3px; display:inline-block}
+  canvas{width:100%; height:auto; display:block; border-radius:12px; background:#fdfaf6; border:1px solid var(--line)}
+
+  .valid{display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px}
+  .valid .box{background:linear-gradient(180deg,#fdf9f3,#f7efe4); border:1px solid var(--line); border-radius:12px; padding:14px}
+  .valid .box .t{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.6px; font-weight:800}
+  .valid .box .v{font-size:20px; font-weight:800; margin-top:6px; color:var(--accent-2)}
+  .delta{font-size:12px; margin-top:6px; font-weight:700}
+  .delta.ok{color:var(--ok)}
+  .delta.bad{color:var(--danger)}
+
+  .btn{
+    display:inline-flex; align-items:center; justify-content:center; gap:8px;
+    padding:10px 14px; border-radius:10px; border:1px solid var(--line-strong);
+    background:#fbf6ee; color:var(--txt); font-size:13px; font-weight:700;
+    cursor:pointer; transition:all .15s; width:100%;
+  }
+  .btn:hover{background:#f3e8d8; border-color:var(--accent); transform:translateY(-1px)}
+  .btn.danger{color:#8e4c56; border-color:#e3c6cb; background:#fbf2f3}
+  .btn.danger:hover{background:#f5e4e7; border-color:var(--rose)}
+  .btn:disabled{opacity:.5; cursor:not-allowed; transform:none}
+  .btn-row{display:grid; grid-template-columns:1fr; gap:8px; margin-top:14px}
+
+  .file-info{
+    margin-top:10px; padding:10px 12px; border-radius:10px;
+    background:rgba(138,169,140,.14); border:1px solid rgba(138,169,140,.35);
+    color:#4f7351; font-size:12px; line-height:1.5; display:none;
+  }
+  .file-info.show{display:block}
+  .file-info b{color:#3d5b3f}
+  .file-info .err{color:#8e4c56}
+
+  .progress{
+    display:none; margin-top:10px; padding:10px 12px; border-radius:10px;
+    background:#fdf9f3; border:1px solid var(--line); font-size:12px;
+  }
+  .progress.show{display:block}
+  .progress .bar-outer{height:8px; background:#ecdfd0; border-radius:5px; margin-top:8px; overflow:hidden}
+  .progress .bar-inner{height:100%; width:0%; background:linear-gradient(90deg,#d9b48f,#c99aa6); border-radius:5px; transition:width .3s}
+  .progress .msg{color:var(--muted); margin-top:6px}
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>«Исчезновение лексики» — прогноз перехода в пассив</h1>
+  </div>
+  <div class="cat-badge" title="Мяу!">
+    <span class="cat">🐱</span>
+    <span class="cat-text">
+      <b>КОТИК-АНАЛИТИК</b>
+      <span>модель мурлычет</span>
+    </span>
+  </div>
+</header>
+
+<main>
+  <div class="grid">
+
+    <!-- ПАРАМЕТРЫ -->
+    <section class="card col-4">
+      <h2>Параметры прогноза</h2>
+      <label for="horizon">Горизонт прогноза</label>
+      <select id="horizon">
+        <option value="1">T+1 — 1 шаг (день)</option>
+        <option value="7">T+7 — 7 шагов (неделя)</option>
+        <option value="365" selected>T+365 — 365 шагов (год)</option>
+        <option value="3650">T+3650 — 10 лет (основной сценарий)</option>
+      </select>
+
+      <label for="rate">Темп падения частотности, % / год — <span id="rateVal">3.5</span></label>
+      <input type="range" id="rate" min="0.5" max="8" step="0.1" value="3.5">
+
+      <label for="vocab">Объём активного словаря, слов — <span id="vocabVal">8 000</span></label>
+      <input type="range" id="vocab" min="500" max="20000" step="500" value="8000">
+
+      <label for="conf">Уровень доверия</label>
+      <select id="conf">
+        <option value="0.90">90%</option>
+        <option value="0.95" selected>95%</option>
+        <option value="0.99">99%</option>
+      </select>
+
+      <div class="note">
+        Модель: экспоненциальное затухание <b></b>, t в годах.
+        λ — из МНК по годам корпуса. ДИ — по остаточной дисперсии регрессии.
+      </div>
+    </section>
+
+    <!-- ЗАГРУЗКА -->
+    <section class="card col-4">
+      <h2>Загрузка данных</h2>
+      <label for="fileInput">Файл CSV с текстами корпуса</label>
+      <input type="file" id="fileInput" accept=".csv,.txt,.bz2">
+
+      <div class="file-info" id="fileInfo"></div>
+
+      <div class="progress" id="progress">
+        <div><b id="progTitle">Обработка файла на сервере…</b></div>
+        <div class="bar-outer"><div class="bar-inner" id="progBar"></div></div>
+        <div class="msg" id="progMsg">Отправка данных...</div>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn danger" id="btnReset" type="button">Очистить данные</button>
+      </div>
+    </section>
+
+    <!-- KPI -->
+    <section class="card col-4">
+      <h2>Ключевой прогноз</h2>
+      <div class="kpi" style="margin-bottom:10px">
+        <div class="lbl">% словаря → пассив за горизонт</div>
+        <div class="val" id="kpiPassive">—</div>
+        <div class="ci" id="kpiPassiveCI">95% ДИ: —</div>
+        <div class="ci-bar"><div class="ci-range" id="bar1"></div><div class="ci-point" id="pt1"></div></div>
+      </div>
+      <div class="kpi" style="margin-bottom:10px">
+        <div class="lbl">Из пассива → в архаизмы</div>
+        <div class="val" id="kpiArch">—</div>
+        <div class="ci" id="kpiArchCI">95% ДИ: —</div>
+        <div class="ci-bar"><div class="ci-range" id="bar2"></div><div class="ci-point" id="pt2"></div></div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Останется активным</div>
+        <div class="val" id="kpiActive">—</div>
+        <div class="ci" id="kpiActiveCI">95% ДИ: —</div>
+        <div class="ci-bar"><div class="ci-range" id="bar3"></div><div class="ci-point" id="pt3"></div></div>
+      </div>
+      <div class="note" id="horizonNote">Горизонт: 10 лет (T+3650 дней).</div>
+    </section>
+
+    <!-- ГРАФИК -->
+    <section class="card col-8">
+      <h2>Кривые затухания реальных слов</h2>
+      <canvas id="chart" width="900" height="340"></canvas>
+      <div style="margin-top:10px">
+        <span class="tag"><i class="dot" style="background:#b0744f"></i> траектории реальных слов (топ-5 по λ)</span>
+        <span class="tag"><i class="dot" style="background:#c99aa6"></i> порог пассивации (80%)</span>
+      </div>
+    </section>
+
+    <!-- СЛОВА -->
+    <section class="card col-4">
+      <h2>Топ-5 слов-кандидатов на «вымирание»</h2>
+      <table class="words">
+        <thead><tr><th>Слово</th><th>λ %/год</th><th>P(пассив, 10л)</th></tr></thead>
+        <tbody id="wordsBody"></tbody>
+      </table>
+      <div class="note">Риск = вероятность перехода в пассив за горизонт прогноза по модели.</div>
+    </section>
+
+    <!-- ВАЛИДАЦИЯ -->
+    <section class="card col-12">
+      <h2>Валидация на отложенной выборке</h2>
+      <div class="valid">
+        <div class="box"><div class="t">Обучающая выборка</div><div class="v" id="valTrain">—</div><div class="note" style="margin-top:6px">исторические данные</div></div>
+        <div class="box"><div class="t">Отложенная</div><div class="v" id="valTest">—</div><div class="note" style="margin-top:6px">проверка качества</div></div>
+        <div class="box"><div class="t">MAE (log)</div><div class="v" id="mae">—</div><div class="delta" id="maeD">—</div></div>
+        <div class="box"><div class="t">RMSE (log)</div><div class="v" id="rmse">—</div><div class="delta" id="rmseD">—</div></div>
+        <div class="box"><div class="t">Покрытие 95% ДИ</div><div class="v" id="cover">—</div><div class="delta" id="coverD">—</div></div>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<script>
+/*  СОСТОЯНИЕ */
+const KEY = 'lexdis_cat_v7';
+let app = {
+  words: [],
+  validation: null,
+  dict10y: null,
+  params: { horizon: '3650', rate: 3.5, vocab: 8000, conf: 0.95 },
+  source: 'none'
+};
+
+/* МОДЕЛЬ */
+function z_value(c){const m={0.90:1.645,0.95:1.960,0.99:2.576};return m[c]||1.96}
+function limit(x){return Math.max(0,Math.min(1,x))}
+
+function simple_forecast(ratePct, days, conf){
+  const lam = ratePct/100, t = days/365, z = z_value(conf);
+  const decay = Math.exp(-lam*t);
+  const p_pass = 1 - decay;
+  const p_old = Math.max(0, 1 - Math.exp(-lam*t*0.35));
+  const p_live = Math.max(0, 1 - p_pass);
+  const se = 0.02 + 0.03*Math.sqrt(t);
+  const ci = z*se;
+  return {
+    t, lam,
+    p_pass: limit(p_pass),
+    p_lo: limit(p_pass-ci), p_hi: limit(p_pass+ci),
+    p_old: limit(p_old),
+    p_old_lo: limit(p_old-ci*0.6), p_old_hi: limit(p_old+ci*0.6),
+    p_live: limit(p_live),
+    p_live_lo: limit(p_live-ci), p_live_hi: limit(p_live+ci),
+  };
+}
+
+/*  UI */
+const $ = id => document.getElementById(id);
+const hEl=$('horizon'), rEl=$('rate'), rVal=$('rateVal'),
+      vEl=$('vocab'), vVal=$('vocabVal'), cEl=$('conf'),
+      fileEl=$('fileInput'), infoEl=$('fileInfo'),
+      progEl=$('progress'), progTitle=$('progTitle'),
+      progBar=$('progBar'), progMsg=$('progMsg');
+
+function get_days(){const v=hEl.value;return v==='3650'?3650:parseInt(v,10)}
+function get_label(){
+  const v=hEl.value;
+  return v==='1'?'T+1 (день)':v==='7'?'T+7 (неделя)':v==='365'?'T+365 (год)':v==='3650'?'T+3650 (10 лет)':'T+'+v;
+}
+function as_pct(x){return (x*100).toFixed(1)+'%'}
+
+function draw_bar(barId, ptId, lo, hi, point){
+  const b = $(barId), p = $(ptId);
+  if (!b || !p) return;
+  b.style.left  = (limit(lo)*100)+'%';
+  b.style.width = ((limit(hi)-limit(lo))*100)+'%';
+  p.style.left  = (limit(point)*100)+'%';
+}
+
+function save(){
+  try{
+    localStorage.setItem(KEY, JSON.stringify({
+      words: app.words,
+      validation: app.validation,
+      dict10y: app.dict10y,
+      source: app.source,
+      params:{ horizon:hEl.value, rate:parseFloat(rEl.value),
+               vocab:parseInt(vEl.value,10), conf:parseFloat(cEl.value) }
+    }));
+  }catch(e){}
+}
+function load(){
+  try{
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return false;
+    const d = JSON.parse(raw);
+    if (d.words && d.words.length){ app.words = d.words; app.source = d.source || 'file'; }
+    if (d.validation) app.validation = d.validation;
+    if (d.dict10y)   app.dict10y   = d.dict10y;
+    if (d.params){
+      if (d.params.horizon) hEl.value = d.params.horizon;
+      if (d.params.rate)    rEl.value = d.params.rate;
+      if (d.params.vocab)   vEl.value = d.params.vocab;
+      if (d.params.conf)    cEl.value = d.params.conf;
+    }
+    return true;
+  }catch(e){return false}
+}
+
+function refresh(){
+  try {
+    const rate = parseFloat(rEl.value) || 3.5;
+    const conf = parseFloat(cEl.value) || 0.95;
+    const days = get_days();
+    const vocab = parseInt(vEl.value,10) || 8000;
+    const years = days / 365;
+
+    if (rVal) rVal.textContent = rate.toFixed(1);
+    if (vVal) vVal.textContent = vocab.toLocaleString('ru-RU');
+
+    let p_pass, p_lo, p_hi;
+    let p_old, p_old_lo, p_old_hi;
+
+    if (app.dict10y && years >= 9.9) {
+      p_pass = app.dict10y.p_passive;
+      p_lo   = app.dict10y.p_passive_lo;
+      p_hi   = app.dict10y.p_passive_hi;
+    } else if (app.words.length) {
+      let sum = 0, wsum = 0;
+      for (const it of app.words) {
+        const w = it.f0 || 1;
+        sum += (it.p_passive_1y || 0) * w;
+        wsum += w;
+      }
+      p_pass = wsum ? sum / wsum : 0;
+      const vals = app.words.map(x => x.p_passive_1y || 0).sort((a,b)=>a-b);
+      const q = (p) => vals.length ? vals[Math.floor(p*(vals.length-1))] : 0;
+      const z = z_value(conf);
+      p_lo = limit(q(0.05) - (z-1.96)*0.02);
+      p_hi = limit(q(0.95) + (z-1.96)*0.02);
+    } else {
+      const f = simple_forecast(rate, days, conf);
+      p_pass = f.p_pass; p_lo = f.p_lo; p_hi = f.p_hi;
+    }
+
+    if (app.words.length) {
+      const old = app.words.filter(w => (w.rate||0) > 2);
+      p_old = old.length / app.words.length;
+      const z = z_value(conf);
+      const se = Math.sqrt(p_old*(1-p_old)/app.words.length) || 0;
+      p_old_lo = limit(p_old - z*se);
+      p_old_hi = limit(p_old + z*se);
+    } else {
+      const f = simple_forecast(rate, days, conf);
+      p_old = f.p_old; p_old_lo = f.p_old_lo; p_old_hi = f.p_old_hi;
+    }
+
+    const p_live = 1 - p_pass;
+    const p_live_lo = limit(1 - p_hi);
+    const p_live_hi = limit(1 - p_lo);
+
+    if ($('kpiPassive')) $('kpiPassive').textContent = as_pct(p_pass);
+    if ($('kpiPassiveCI')) $('kpiPassiveCI').textContent = `${(conf*100).toFixed(0)}% ДИ: ${as_pct(p_lo)} – ${as_pct(p_hi)}`;
+    if ($('kpiArch')) $('kpiArch').textContent = as_pct(p_old);
+    if ($('kpiArchCI')) $('kpiArchCI').textContent = `${(conf*100).toFixed(0)}% ДИ: ${as_pct(p_old_lo)} – ${as_pct(p_old_hi)}`;
+    if ($('kpiActive')) $('kpiActive').textContent = as_pct(p_live);
+    if ($('kpiActiveCI')) $('kpiActiveCI').textContent = `${(conf*100).toFixed(0)}% ДИ: ${as_pct(p_live_lo)} – ${as_pct(p_live_hi)}`;
+
+    draw_bar('bar1','pt1', p_lo, p_hi, p_pass);
+    draw_bar('bar2','pt2', p_old_lo, p_old_hi, p_old);
+    draw_bar('bar3','pt3', p_live_lo, p_live_hi, p_live);
+
+    if ($('horizonNote')) {
+      $('horizonNote').textContent =
+        `Горизонт: ${get_label()} · ` +
+        (app.dict10y ? `модель по ${app.dict10y.n_words} словам` : `темп ${rate.toFixed(1)}%/год`);
+    }
+
+    draw_words(days);
+    draw_chart(conf);
+    draw_quality();
+    save();
+
+  } catch(e) {
+    console.error('Update failed:', e);
+  }
+}
+
+function draw_words(days){
+  const t = days/365;
+  const data = (app.words || []).filter(item => {
+    const w = item.w.toLowerCase();
+    if (w.includes('http') || w.includes('www') || w.includes('/') || /\d/.test(w)) return false;
+    return true;
+  });
+
+  const rows = data.map(item=>{
+    const p1 = item.p_passive_1y || 0;
+    const risk_raw = 1 - Math.pow(1 - p1, t);
+    const risk = Math.min(0.999, Math.max(0, risk_raw));
+    return {w:item.w, rate:item.rate, risk: isNaN(risk) ? 0 : risk};
+  })
+  .filter(item => (item.rate || 0) >= 0.5)
+  .sort((a,b)=>b.risk - a.risk).slice(0,5);
+
+  const body = $('wordsBody');
+  body.innerHTML = '';
+
+  if (!rows.length){
+    body.innerHTML = `<tr><td colspan="3" style="text-align:center;color:#a08d7c;padding:20px">Нет слов с выраженным падением частотности. Загрузите корпус с историей за несколько лет.</td></tr>`;
+    return;
+  }
+
+  rows.forEach(s=>{
+    const cls = s.risk > 0.5 ? 'high' : s.risk > 0.2 ? 'mid' : 'low';
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><span class="w-name" title="${s.w}">${s.w}</span></td>
+      <td>${(s.rate||0).toFixed(1)}%</td>
+      <td><div class="risk-cell">
+        <span class="pill ${cls}">${(s.risk*100).toFixed(1)}%</span>
+        <div class="bar"><i style="width:${(s.risk*100).toFixed(0)}%"></i></div>
+      </div></td>`;
+    body.appendChild(tr);
+  });
+}
+
+function draw_chart(conf){
+  const cv = $('chart'), ctx = cv.getContext('2d');
+  const W=cv.width, H=cv.height;
+  ctx.clearRect(0,0,W,H);
+  const padL=56, padR=110, padT=22, padB=40;
+  const plotW=W-padL-padR, plotH=H-padT-padB;
+  const Tmax=10;
+
+  ctx.strokeStyle='#efe5d8'; ctx.lineWidth=1; ctx.fillStyle='#a08d7c'; ctx.font='11px Segoe UI';
+  for (let i=0;i<=10;i++){
+    const x=padL+plotW*(i/10);
+    ctx.beginPath();ctx.moveTo(x,padT);ctx.lineTo(x,padT+plotH);ctx.stroke();
+    ctx.fillText(i+'г', x-8, H-16);
+  }
+  for (let i=0;i<=5;i++){
+    const y=padT+plotH*(i/5);
+    ctx.beginPath();ctx.moveTo(padL,y);ctx.lineTo(padL+plotW,y);ctx.stroke();
+    ctx.fillText(((5-i)*20)+'%', 18, y+4);
+  }
+
+  const y_line = padT + plotH*(1-0.8);
+  ctx.strokeStyle='#c99aa6'; ctx.setLineDash([6,4]);
+  ctx.beginPath();ctx.moveTo(padL,y_line);ctx.lineTo(padL+plotW,y_line);ctx.stroke();
+  ctx.setLineDash([]);
+
+  const top5 = (app.words || [])
+    .filter(w => (w.rate||0) >= 0.5 && isFinite(w.rate))
+    .sort((a,b) => (b.rate||0) - (a.rate||0))
+    .slice(0, 5);
+
+  const colors = ['#b0744f','#c98a68','#c99aa6','#8aa98c','#c79a4e'];
+
+  if (top5.length){
+    const tags = [];
+
+    top5.forEach((w, idx) => {
+      const lam = (w.rate||0)/100;
+      ctx.beginPath();
+      for (let i=0;i<=100;i++){
+        const t=Tmax*i/100, p=limit(1-Math.exp(-lam*t));
+        const x=padL+plotW*(t/Tmax), y=padT+plotH*(1-p);
+        i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+      }
+      ctx.strokeStyle = colors[idx % colors.length];
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      const pEnd = limit(1-Math.exp(-lam*Tmax));
+      const yEnd = padT+plotH*(1-pEnd);
+      tags.push({ text: w.w, originalY: yEnd, y: yEnd, color: colors[idx % colors.length] });
+    });
+
+    tags.sort((a,b) => a.y - b.y);
+    const minGap = 18;
+    for (let i = 1; i < tags.length; i++) {
+      if (tags[i].y - tags[i-1].y < minGap) {
+        tags[i].y = tags[i-1].y + minGap;
+      }
+    }
+
+    ctx.font = 'bold 11px Segoe UI';
+    tags.forEach((item) => {
+      const xStart = padL + plotW;
+      const xText = padL + plotW + 12;
+
+      ctx.beginPath();
+      ctx.moveTo(xStart, item.originalY);
+      ctx.lineTo(xStart + 6, item.y);
+      ctx.lineTo(xText - 2, item.y);
+      ctx.strokeStyle = item.color;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = item.color;
+      ctx.textAlign = 'left';
+      ctx.fillText(item.text, xText, item.y + 4);
+    });
+    ctx.textAlign = 'start';
+  } else {
+    const lam = (parseFloat(rEl.value)||3.5)/100;
+    ctx.beginPath();
+    for (let i=0;i<=100;i++){
+      const t=Tmax*i/100, p=limit(1-Math.exp(-lam*t));
+      const x=padL+plotW*(t/Tmax), y=padT+plotH*(1-p);
+      i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+    }
+    ctx.strokeStyle='#b0744f'; ctx.lineWidth = 2.5;
+    ctx.stroke();
+  }
+
+  ctx.fillStyle='#c99aa6'; ctx.font='11px Segoe UI';
+  ctx.textAlign = 'left';
+  ctx.fillText('порог пассивации (80%)', padL+8, y_line-6);
+}
+
+function draw_quality(){
+  const v = app.validation;
+  if (!v){
+    $('valTrain').textContent = '—';
+    $('valTest').textContent = '—';
+    $('mae').textContent = '—';
+    $('rmse').textContent = '—';
+    $('cover').textContent = '—';
+    $('maeD').textContent = 'нет данных';
+    $('maeD').className = 'delta';
+    $('rmseD').textContent = 'нет данных';
+    $('rmseD').className = 'delta';
+    $('coverD').textContent = 'нет данных';
+    $('coverD').className = 'delta';
+    return;
+  }
+  $('valTrain').textContent = v.train_years;
+  $('valTest').textContent = String(v.test_year);
+  $('mae').textContent = v.mae.toFixed(3);
+  $('rmse').textContent = v.rmse.toFixed(3);
+  $('cover').textContent = (v.coverage*100).toFixed(1) + '%';
+
+  $('maeD').textContent = v.mae < 0.3 ? '✓ приемлемо' : '⚠ высоко';
+  $('maeD').className = 'delta ' + (v.mae < 0.3 ? 'ok' : 'bad');
+  $('rmseD').textContent = v.rmse < 0.5 ? '✓ приемлемо' : '⚠ высоко';
+  $('rmseD').className = 'delta ' + (v.rmse < 0.5 ? 'ok' : 'bad');
+  $('coverD').textContent = v.coverage > 0.9 ? '✓ ≥90%' : '⚠ низкое';
+  $('coverD').className = 'delta ' + (v.coverage > 0.9 ? 'ok' : 'bad');
+}
+
+fileEl.addEventListener('change', async ()=>{
+  const file = fileEl.files && fileEl.files[0];
+  if (!file) return;
+
+  infoEl.className = 'file-info show';
+  infoEl.innerHTML = `Отправка <b>${file.name}</b> (${(file.size/1024/1024).toFixed(1)} МБ) на сервер…`;
+
+  progTitle.textContent = 'Обработка на сервере…';
+  progBar.style.width = '10%';
+  progMsg.textContent = 'Python читает, чистит и обучает модель. Ожидайте...';
+  progEl.className = 'progress show';
+
+  const formData = new FormData();
+  formData.append('file', file);
+
+  try {
+    const response = await fetch('http://localhost:8000/process-file', {
+      method: 'POST',
+      body: formData
+    });
+
+    if (!response.ok) {
+      let errMsg = `Ошибка сервера (${response.status})`;
+      try {
+        const errData = await response.json();
+        if (errData && errData.error) errMsg = errData.error;
+      } catch(e) {}
+      throw new Error(errMsg);
+    }
+
+    const data = await response.json();
+    console.log('Ответ сервера:', data);
+
+    app.words = (data.words || []).map(item => ({
+      w: item.word,
+      type: item.type,
+      rate: item.rate,
+      f0: item.f0,
+      sigma: item.sigma,
+      p_passive_1y: item.p_passive_1y,
+    }));
+    app.validation = data.validation || null;
+    app.dict10y = data.dictionary_forecast_10y || null;
+    app.source = 'file';
+
+    progBar.style.width = '100%';
+    progTitle.textContent = 'Готово!';
+    progMsg.textContent = `Сервер обработал ${app.words.length} слов.`;
+
+    infoEl.className = 'file-info show';
+    infoEl.innerHTML = `<b>✓ Загружено ${app.words.length} слов</b><br>` +
+      (app.validation ? `Валидация: train ${app.validation.train_years}, test ${app.validation.test_year}, MAE=${app.validation.mae.toFixed(3)}<br>` : '') +
+      (app.dict10y ? `Прогноз 10 лет: ${(app.dict10y.p_passive*100).toFixed(1)}% словаря в пассив` : '');
+
+    refresh();
+  } catch (err) {
+    console.error(err);
+    infoEl.className = 'file-info show';
+    infoEl.innerHTML = `<span class="err">⚠ Ошибка: ${err.message}</span><br>Детали в консоли (F12).`;
+    progEl.className = 'progress';
+  }
+});
+
+$('btnReset').addEventListener('click', ()=>{
+  localStorage.removeItem(KEY);
+  app = { words: [], validation: null, dict10y: null,
+          params:{horizon:'3650',rate:3.5,vocab:8000,conf:0.95}, source:'none' };
+  hEl.value='3650'; rEl.value=3.5; vEl.value=8000; cEl.value=0.95;
+  fileEl.value='';
+  infoEl.className='file-info'; infoEl.innerHTML='';
+  progEl.className='progress';
+  refresh();
+});
+
+[hEl, rEl, vEl, cEl].forEach(el=>{
+  el.addEventListener('input', refresh);
+  el.addEventListener('change', refresh);
+});
+load();
+refresh();
+</script>
+</body>
+</html>
